@@ -1,0 +1,7 @@
+{
+  "rflib.replaceOnly": "{}",
+  "rflib.ui.close": "CLOSE",
+  "rflib.ui.checkbox": "x",
+  "rflib.ui.button.add": "+",
+  "rflib.ui.button.subtract": "-"
+}
