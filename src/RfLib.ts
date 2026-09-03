@@ -2,8 +2,6 @@
 // #region Rf-Lib
 // Library functions used in all missions
 
-
-
 // #region EventHandling
 /**
  * Handling of button events for UI.
@@ -28,6 +26,9 @@ namespace RfLib {
 
   //#region Utility
 
+  /**
+   * Utility related to BF6 Mods
+   */
   export namespace ModUtil {
     export interface Position2D {
       x: number
@@ -83,6 +84,7 @@ namespace RfLib {
     }
 
     /**
+     * Ease of use SoldierClass
      * Must be identical to mod.SoldierClass
      */
     export enum SoldierClass {
@@ -92,6 +94,9 @@ namespace RfLib {
       Recon
     }
 
+    /**
+     * Resolves the librarys SoldierClass to a mod.SoldierClass
+     */
     export function resolveSoldierClass(soldierClass: SoldierClass): mod.SoldierClass {
       if (soldierClass == SoldierClass.Assault) return mod.SoldierClass.Assault;
       if (soldierClass == SoldierClass.Engineer) return mod.SoldierClass.Engineer;
@@ -101,9 +106,12 @@ namespace RfLib {
     }
   }
 
+  /**
+   * Number utility functions
+   */
   export namespace NumberUtil {
     /**
-     * Returns a random number between min (inclusive) and max (inclusive, with the given amount of decimal places)
+     * Returns a random number between min (inclusive) and max (inclusive), with the given amount of decimal places
      */
     export function random(min: number, max: number, decimalPlaces: number) {
       return randomInt(min * (10 ** decimalPlaces), max * (10 ** decimalPlaces)) / (10 ** decimalPlaces);
@@ -119,8 +127,8 @@ namespace RfLib {
     }
 
     /**
-        * Clamp the number to the given values, inclusive.
-        */
+    * Clamp the number to the given values, inclusive.
+    */
     export function clampNumber(input: number, min: number, max: number): number {
       if (min == null) min = 0;
       if (max == null) max = Number.MAX_VALUE;
@@ -129,6 +137,9 @@ namespace RfLib {
     }
   }
 
+  /**
+   * String utility functions
+   */
   export namespace StringUtil {
     /**
      * Returns true if the string is null, 0-length or consists only of whitespaces
@@ -142,8 +153,15 @@ namespace RfLib {
     }
   }
 
+  /**
+   * Logging utility
+   */
   export namespace Log {
 
+    /**
+     * Generates readable strings from JS objects
+     * Note that mod.Objects are obfuscated.
+     */
     export function out(obj: any, nested = true): string {
       // Output null and undefined objects
       if (obj === null) return "null";
@@ -207,7 +225,8 @@ namespace RfLib {
     }
 
     /**
-     * If forPrefix is a non-null non-empty string, logs the message with the given arguments
+     * If forPrefix is a non-null non-empty string, logs the message with the prefix.
+     * If prefix is empty or null, does not log the message.
      */
     export function log(forPrefix: string | null, message: string, ...args: any[]): void {
       if (!StringUtil.isEmpty(forPrefix)) {
@@ -223,24 +242,33 @@ namespace RfLib {
     }
   }
 
+  /**
+   * General utility functions
+   */
   export namespace Util {
 
-    /** Forces object to be given type T */
+    /** Assumes that object is the given type T */
     export function mustBe<T>(arg: any): arg is T {
       return true;
     }
 
-    /** Object to be given type T */
+    /** Generic typeguard which resolves the arg to T, if predicate returns true */
     export function typeGuard<T extends ObjType, ObjType>(arg: ObjType | undefined | null, predicate: (arg: ObjType) => boolean): arg is T {
       if (arg == null) return false;
       return predicate(arg);
     }
 
+    /**
+     * Returns a random entry from the given array.
+     */
     export function randomArrayEntry<T>(array: T[]): T | null {
       if (array == null || array.length == 0) return null;
       return array[Math.floor(Math.random() * array.length)];
     }
 
+    /**
+     * Returns a random numeric index based on the given array.
+     */
     export function randomArrayIndex(array: any[]): number {
       if (array == null || array.length == 0) return -1;
       return Math.floor(Math.random() * array.length);
@@ -248,7 +276,6 @@ namespace RfLib {
 
     /**
      * Selects a specified amount of random entries from an array.
-     * @param array 
      * @param count How many elements to select. If allowDuplicate is false and the supplied array has less elements than this, only those elements are returned.
      * @param allowDuplicate If true, an entry can be selected multiple times
      * @returns as array
@@ -269,17 +296,40 @@ namespace RfLib {
       return result;
     }
 
-    export function selectWeighted(weights: { [key: string]: number }): string {
+    /**
+     * Weighted options, where they key is the options name and the value is the weight of the respective option.
+     * Weights are only relevant relative to each other and do not have to add up to 1. Two options with weights 0.5,1 and two other options with weights 1,2 behave the same.
+     * The chance of one option being picked is: the options weight / sum of all weights
+     * 
+     * Examples: \
+     * {optionA: 0.5, optionB: 0.5}: A=50%; B=50% \
+     * {optionA: 0.5, optionB: 1}: A=33.334%; B=66.667% \
+     * {optionA: 0.5, optionB: 0.25, optionC: 0.25}: A=50%; B=25%; C=25% \
+     * {optionA: 0.5, optionB: 0.25, optionC: 0.25, optionD: 1}: A=25%; B=12.5%; C=12.5%; D=50%
+     */
+    export interface Weights {
+      [key: string]: number
+    }
+
+    /**
+     * Selects a weighted option from a weight object, returning the key.
+     * @see Weights
+     */
+    export function selectWeighted(weights: Weights): string {
       let sum = 0;
       let accumulated = Object.values(weights).map((value => sum += value));
-      let totalChances = accumulated[accumulated.length - 1];
 
-      let chance = NumberUtil.random(0, totalChances, 2);
+      let chance = NumberUtil.random(0.01, sum, 2);
       let index = accumulated.findIndex(val => chance <= val);
       return Object.keys(weights)[index];
     }
 
-    export function applyWeightModifiersMultiply(weights1: { [key: string | number]: number }, weights2: { [key: string | number]: number }): { [key: string | number]: number } {
+    /**
+     * Combines the two given weight objects by multiplying matching options.
+     * If options are not the same, options in only one Weights object will be present unchanged in the output.
+     * @see Weights
+     */
+    export function weightsMultiply(weights1: Weights, weights2: Weights): Weights {
       let out: { [key: string | number]: number } = {};
 
       for (let key in weights1) {
@@ -292,7 +342,12 @@ namespace RfLib {
       return out;
     }
 
-    export function applyWeightModifiersAdd(weights1: { [key: string | number]: number }, weights2: { [key: string | number]: number }): { [key: string | number]: number } {
+    /**
+     * Combines the two given weight objects by adding matching options together.
+     * If options are not the same, options in only one Weights object will be present unchanged in the output.
+     * @see Weights
+     */
+    export function weightsSum(weights1: { [key: string | number]: number }, weights2: { [key: string | number]: number }): { [key: string | number]: number } {
       let out: { [key: string | number]: number } = {};
 
       for (let key in weights1) {
@@ -306,23 +361,24 @@ namespace RfLib {
     }
   }
 
+  /**
+   * Utility for js objects
+   */
   export namespace ObjectUtil {
     /**
      * Returns the first key of the given object where the value matches the predicate. Returns -1 if no matching value is found.
-     * For objects where every value has the same type, a ValueType can be specified which is automatically applied to the predicate.
      * @see filter to get all matching keys
      */
-    export function matchingKey<ValueType>(obj: { [key: string]: ValueType }, predicate: (value: ValueType) => boolean): number {
+    export function matchingKey<ValueType>(obj: { [key: string]: ValueType }, predicate: (value: ValueType) => boolean): string | number {
       if (obj == null) return -1;
       for (let key of Object.keys(obj)) {
-        if (predicate(obj[key])) return Number(key);
+        if (predicate(obj[key])) return key;
       }
       return -1;
     }
 
     /**
-     * Filters the given object based on a predicate. The resulting object will only contain keys and values that match the predicate.
-     * For objects where every value has the same type, a ValueType can be specified which is automatically applied to the predicate.
+     * Filters the given object based on a predicate. Afterwards the object will only contain keys and values that match the predicate.
      * @see matchingKey to get the first matching key
      */
     export function filter<ValueType>(obj: { [key: string]: ValueType }, predicate: (value: ValueType) => boolean): void {
@@ -333,8 +389,7 @@ namespace RfLib {
     }
 
     /**
-     * Filters the given object based on a predicate. The resulting array will only contain values that match the predicate.
-     * For objects where every value has the same type, a ValueType can be specified which is automatically applied to the predicate.
+     * Filters the given objects values based on a predicate. The resulting array will only contain values that match the predicate.
      */
     export function filterValues<ValueType>(obj: { [key: string]: ValueType }, predicate: (value: ValueType) => boolean): ValueType[] {
       if (obj == null) return [];
@@ -346,23 +401,21 @@ namespace RfLib {
     }
 
     /**
-     * Returns a sorted list of the keys of this object. Does not include nested keys for object values.
-     * For objects where every value has the same type, a ValueType can be specified which is automatically applied to the predicate.
-     */
-    export function sortKeys<ValueType>(obj: { [key: string]: ValueType }, predicate: (a: ValueType, b: ValueType) => number): string[] {
-      if (obj == null) return [];
-      return Object.keys(obj)
-        .sort((a, b) => predicate(obj[a], obj[b]));
-    }
-
-    /**
      * Returns a filtered list of the keys of this object. Does not include nested keys for object values.
-     * For objects where every value has the same type, a ValueType can be specified which is automatically applied to the predicate.
      */
     export function filterKeys<ValueType>(obj: { [key: string]: ValueType }, predicate: (value: ValueType) => boolean): string[] {
       if (obj == null) return [];
       return Object.keys(obj)
         .filter(key => predicate(obj[key]));
+    }
+
+    /**
+     * Returns a sorted list of the keys of this object. Does not include nested keys for object values.
+     */
+    export function sortKeys<ValueType>(obj: { [key: string]: ValueType }, predicate: (a: ValueType, b: ValueType) => number): string[] {
+      if (obj == null) return [];
+      return Object.keys(obj)
+        .sort((a, b) => predicate(obj[a], obj[b]));
     }
   }
 
@@ -1135,7 +1188,7 @@ namespace RfLib {
       export interface LabelComponentConfiguration extends TextComponentConfigration, LabelComponentConfigrationExtension { }
 
       /**
-       * Clickable button. Rather abstract because it always creates an empty button. Use DecoratedButton for a button with text or image.
+       * Clickable button. Rather abstract because it only creates an empty button. Use DecoratedButton for a button with text or image.
        */
       export class ButtonComponent extends Component implements I_ClickableComponent {
         /**
@@ -1364,6 +1417,9 @@ namespace RfLib {
       export interface CheckboxButtonComponentConfigurationPartial extends ComponentConfigurationPartial, CheckboxButtonComponentConfigurationExtension { }
       export interface CheckboxButtonComponentConfiguration extends ComponentConfiguration, CheckboxButtonComponentConfigurationExtension { }
 
+      /**
+       * Component for numeric value input
+       */
       export class NumberInputComponent extends Component implements I_ChangeableComponent {
         protected declare configuration: NumberInputComponentConfiguration;
         protected value: number | undefined;
@@ -1672,8 +1728,9 @@ namespace RfLib {
       }
     }
 
-
-
+    /**
+     * RfLibs implementation of UI Screens
+     */
     export namespace Screens {
       /**
        * Base class for UI screens that can be opened and closed.
@@ -1875,8 +1932,9 @@ namespace RfLib {
       }
     }
 
-
-
+    /**
+     * Utility for UI
+     */
     export namespace Util {
 
       /**
