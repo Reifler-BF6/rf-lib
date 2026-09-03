@@ -16,7 +16,40 @@ export async function OnPlayerUIButtonEvent(eventPlayer: mod.Player, eventUIWidg
     if (widget != null) {
       (widget as unknown as RfLib.UI.Components.I_ClickableComponent).fire_onClick?.();
     } else {
-      RfLib.Log.log("ButtonDown event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
+      RfLib.Log.log("OnPlayerUIButtonEvent()", "ButtonDown event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
+    }
+  }
+
+  if (mod.Equals(eventUIButtonEvent, mod.UIButtonEvent.FocusIn)) {
+    let widget = RfLib.UI.getEventComponent(name, eventPlayer);
+    if (widget != null) {
+      (widget as unknown as RfLib.UI.Components.ButtonComponent).fire_onFocused();
+    } else {
+      RfLib.Log.log("OnPlayerUIButtonEvent()", "FocusIn event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
+    }
+  }
+  if (mod.Equals(eventUIButtonEvent, mod.UIButtonEvent.FocusOut)) {
+    let widget = RfLib.UI.getEventComponent(name, eventPlayer);
+    if (widget != null) {
+      (widget as unknown as RfLib.UI.Components.ButtonComponent).fire_onFocusLost();
+    } else {
+      RfLib.Log.log("OnPlayerUIButtonEvent()", "FocusOut event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
+    }
+  }
+  if (mod.Equals(eventUIButtonEvent, mod.UIButtonEvent.HoverIn)) {
+    let widget = RfLib.UI.getEventComponent(name, eventPlayer);
+    if (widget != null) {
+      (widget as unknown as RfLib.UI.Components.ButtonComponent).fire_onHovered();
+    } else {
+      RfLib.Log.log("OnPlayerUIButtonEvent()", "HoverIn event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
+    }
+  }
+  if (mod.Equals(eventUIButtonEvent, mod.UIButtonEvent.HoverOut)) {
+    let widget = RfLib.UI.getEventComponent(name, eventPlayer);
+    if (widget != null) {
+      (widget as unknown as RfLib.UI.Components.ButtonComponent).fire_onHoverLost();
+    } else {
+      RfLib.Log.log("OnPlayerUIButtonEvent()", "HoverOut event on unknown button: \#; known buttons: \#", name, RfLib.UI.registeredEventComponents(eventPlayer));
     }
   }
 }
@@ -29,7 +62,7 @@ namespace RfLib {
   /**
    * Utility related to BF6 Mods
    */
-  export namespace ModUtil {
+  export namespace BfUtil {
     export interface Position2D {
       x: number
       y: number
@@ -42,6 +75,16 @@ namespace RfLib {
     export interface Size2D {
       w: number
       h: number
+    }
+
+    /**
+     * Must be identical to mod.SoldierClass
+     */
+    export enum SoldierClass {
+      Assault,
+      Engineer,
+      Support,
+      Recon
     }
 
     export interface Bounds2D extends Position2D, Size2D { }
@@ -75,8 +118,11 @@ namespace RfLib {
       return { w: mod.XComponentOf(vec), h: mod.YComponentOf(vec) };
     }
 
-    export function getPlayerClass(player: mod.Player): RfLib.ModUtil.SoldierClass {
-      for (let i = 0; i < RfLib.ModUtil.SoldierClass.Support; i++) {
+    /**
+     * Gets a RfLib Soldierclass for the given player
+     */
+    export function getPlayerClass(player: mod.Player): RfLib.BfUtil.SoldierClass {
+      for (let i = 0; i < RfLib.BfUtil.SoldierClass.Support; i++) {
         let modClass = resolveSoldierClass(i);
         if (mod.IsSoldierClass(player, modClass)) return i;
       }
@@ -84,18 +130,7 @@ namespace RfLib {
     }
 
     /**
-     * Ease of use SoldierClass
-     * Must be identical to mod.SoldierClass
-     */
-    export enum SoldierClass {
-      Assault,
-      Engineer,
-      Support,
-      Recon
-    }
-
-    /**
-     * Resolves the librarys SoldierClass to a mod.SoldierClass
+     * Resolves a RfLib SoldierClass to a mod.SoldierClass
      */
     export function resolveSoldierClass(soldierClass: SoldierClass): mod.SoldierClass {
       if (soldierClass == SoldierClass.Assault) return mod.SoldierClass.Assault;
@@ -104,6 +139,70 @@ namespace RfLib {
       if (soldierClass == SoldierClass.Recon) return mod.SoldierClass.Recon;
       return mod.SoldierClass.Assault
     }
+
+    /**
+     * Gets the first found human player.
+     * If multiple human players exist the order and therefore first found player is undetermined.
+     */
+    export function getFirstHumanPlayer() {
+      for (let i = 0; i < mod.CountOf(mod.AllPlayers()); i++) {
+        let player = mod.ValueInArray(mod.AllPlayers(), i);
+
+        // Ignore AI
+        if (!mod.IsPlayerValid(player) || mod.GetSoldierState(player, mod.SoldierStateBool.IsAISoldier)) continue;
+
+        return player;
+      }
+    }
+
+    /**
+     * Gets all human players in the game as array.
+     */
+    export function getAllHumanPlayers() {
+      let players: mod.Player[] = [];
+
+      for (let i = 0; i < mod.CountOf(mod.AllPlayers()); i++) {
+        let player = mod.ValueInArray(mod.AllPlayers(), i);
+
+        // Ignore AI
+        if (!mod.IsPlayerValid(player) || mod.GetSoldierState(player, mod.SoldierStateBool.IsAISoldier)) continue;
+
+        players.push(player);
+      }
+      return players;
+    }
+
+    /**
+     * Runs the specified function for all human players.
+     */
+    export function doForAllHumanPlayers(func: (player: mod.Player) => void): void {
+      getAllHumanPlayers().forEach(player => func(player));
+    }
+
+    /**
+     * Tells the player to keep LOS to the given target player
+     * Todo: Should move to AI and enable cancellation
+     * @param interval 
+     */
+    export async function keepLosTo(player: mod.Player, target: mod.Player, interval: number = 1) {
+      let pos = mod.GetSoldierState(target, mod.SoldierStateVector.GetPosition);
+
+      // Extra behaviour for drivers
+      // ToDo remove workaround in case they ever fix assigning a new behaviour for a driver
+      let driver = mod.GetSoldierState(player, mod.SoldierStateBool.IsInVehicle) && mod.GetPlayerVehicleSeat(player) === 0;
+
+      if (driver) {
+        const vehicle = mod.GetVehicleFromPlayer(player)
+        mod.ForcePlayerExitVehicle(player, vehicle)
+        await mod.Wait(0)
+        mod.ForcePlayerToSeat(player, vehicle, 0)
+      }
+
+      mod.AILOSMoveToBehavior(player, pos);
+
+      await mod.Wait(interval);
+      keepLosTo(player, target, interval);
+    }
   }
 
   /**
@@ -111,7 +210,7 @@ namespace RfLib {
    */
   export namespace NumberUtil {
     /**
-     * Returns a random number between min (inclusive) and max (inclusive), with the given amount of decimal places
+     * Returns a random number between min (inclusive) and max (inclusive), with the given amount of decimal places)
      */
     export function random(min: number, max: number, decimalPlaces: number) {
       return randomInt(min * (10 ** decimalPlaces), max * (10 ** decimalPlaces)) / (10 ** decimalPlaces);
@@ -127,8 +226,8 @@ namespace RfLib {
     }
 
     /**
-    * Clamp the number to the given values, inclusive.
-    */
+        * Clamp the number to the given values, inclusive.
+        */
     export function clampNumber(input: number, min: number, max: number): number {
       if (min == null) min = 0;
       if (max == null) max = Number.MAX_VALUE;
@@ -157,6 +256,7 @@ namespace RfLib {
    * Logging utility
    */
   export namespace Log {
+    let lastLog = -1;
 
     /**
      * Generates readable strings from JS objects
@@ -170,6 +270,11 @@ namespace RfLib {
       // Join array, if nested is enabled log() will be called for every object in the array
       if (Array.isArray(obj)) return "[" + (nested ? obj.map(o => out(o, nested)) : obj).join(", ") + "]";
 
+      // Handling  for mod objects
+      if (obj.toString && obj.toString() === "[Vector]") {
+        return out(RfLib.BfUtil.fromVector(obj));
+      }
+
       // Not an array and not an object, just return as string
       if (typeof obj !== "object") return obj.toString();
 
@@ -177,7 +282,7 @@ namespace RfLib {
       let keys = Object.keys(obj);
 
       if (keys.length == 0) {
-        return obj.toString?.() || "{object}";
+        return obj.toString?.() || "{empty}";
       }
 
       // Generic object handling
@@ -221,12 +326,15 @@ namespace RfLib {
         }
       }
 
-      console.log(message);
+      let lastTime = lastLog;
+      lastLog = Date.now();
+      let timeDifference = lastTime < 0 ? 0 : lastLog - lastTime;
+
+      console.log(timeDifference + " " + message);
     }
 
     /**
-     * If forPrefix is a non-null non-empty string, logs the message with the prefix.
-     * If prefix is empty or null, does not log the message.
+     * If forPrefix is a non-null non-empty string, logs the message with the given arguments
      */
     export function log(forPrefix: string | null, message: string, ...args: any[]): void {
       if (!StringUtil.isEmpty(forPrefix)) {
@@ -247,7 +355,9 @@ namespace RfLib {
    */
   export namespace Util {
 
-    /** Assumes that object is the given type T */
+    export const Alphabet = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+
+    /** Assumes object to be given type T */
     export function mustBe<T>(arg: any): arg is T {
       return true;
     }
@@ -319,7 +429,7 @@ namespace RfLib {
       let sum = 0;
       let accumulated = Object.values(weights).map((value => sum += value));
 
-      let chance = NumberUtil.random(0.01, sum, 2);
+      let chance = NumberUtil.random(0, sum, 2);
       let index = accumulated.findIndex(val => chance <= val);
       return Object.keys(weights)[index];
     }
@@ -358,6 +468,10 @@ namespace RfLib {
       }
 
       return out;
+    }
+
+    export function randomBool(chance = 0.5): boolean {
+      return Math.random() < chance;
     }
   }
 
@@ -428,15 +542,17 @@ namespace RfLib {
   export const UI_SCREEN_WIDTH = 1920;
   export const UI_SCREEN_HEIGHT = 1080;
 
-  export const UI_MENU_BG = ModUtil.vec3(0.25, 0.25, 0.25);
+  export const UI_MENU_BG = BfUtil.vec3(0.25, 0.25, 0.25);
   export const UI_MENU_BG_ALPHA = 0.75;
 
-  export const UI_BG = ModUtil.vec3(0.05, 0.05, 0.05);
-  export const UI_FG = ModUtil.vec3(0.75, 0.75, 0.75);
-  export const UI_FG_DISABLED = ModUtil.vec3(0.5, 0.5, 0.5);
-  export const UI_FG_PRESSED = ModUtil.vec3(0.6, 0.6, 0.8);
-  export const UI_FG_HOVER = ModUtil.vec3(1, 1, 1);
-  export const UI_FG_FOCUS = ModUtil.vec3(1, 1, 1);
+  export const UI_BG = BfUtil.vec3(0.05, 0.05, 0.05);
+  export const UI_BG_FOCUSED = BfUtil.vec3(0.25, 0.45, 0.45);
+  export const UI_BG_HOVER = BfUtil.vec3(0.45, 0.75, 0.75);
+  export const UI_FG = BfUtil.vec3(0.75, 0.75, 0.75);
+  export const UI_FG_DISABLED = BfUtil.vec3(0.75, 0.75, 0.75);
+  export const UI_FG_PRESSED = BfUtil.vec3(0.75, 0.75, 0.75);
+  export const UI_FG_HOVER = BfUtil.vec3(0.75, 0.75, 0.75);
+  export const UI_FG_FOCUS = BfUtil.vec3(0.75, 0.75, 0.75);
 
   export const UI_TEXT = 24;
   export const UI_TEXT_LABEL_SMALL = 30;
@@ -746,7 +862,7 @@ namespace RfLib {
          * Subclasses may override this function to create a different widget. Widget must use this.configuration.name as it's name.
          */
         protected createWidget() {
-          mod.AddUIContainer(this.configuration.name, RfLib.ModUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.ModUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, this.configuration.hidden !== true, 0, ModUtil.vec3(0, 0, 0), 0, mod.UIBgFill.None);
+          mod.AddUIContainer(this.configuration.name, RfLib.BfUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.BfUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, this.configuration.hidden !== true, 0, BfUtil.vec3(0, 0, 0), 0, mod.UIBgFill.None, mod.UIDepth.AboveGameUI);
         }
 
         /**
@@ -839,11 +955,11 @@ namespace RfLib {
          * Not automatically applied to subcomponents since they should be dependent on a container widget.
          * Subclasses may implement this function to apply additional behaviour to subcomponents.
          */
-        setBounds(bounds: Partial<RfLib.ModUtil.Bounds2D>) {
+        setBounds(bounds: Partial<RfLib.BfUtil.Bounds2D>) {
           for (let key in bounds) {
-            let val = bounds[key as keyof RfLib.ModUtil.Bounds2D];
+            let val = bounds[key as keyof RfLib.BfUtil.Bounds2D];
             if (val == null) continue;
-            this.configuration.bounds[key as keyof RfLib.ModUtil.Bounds2D] = val;
+            this.configuration.bounds[key as keyof RfLib.BfUtil.Bounds2D] = val;
           }
           this.updateBounds();
         }
@@ -933,7 +1049,7 @@ namespace RfLib {
       }
       export interface ComponentConfigurationPartial {
         name: string
-        bounds: Partial<RfLib.ModUtil.Bounds2D>
+        bounds: Partial<RfLib.BfUtil.Bounds2D>
         anchor?: mod.UIAnchor
         label?: LabelComponentConfigrationCreation
         hidden?: boolean
@@ -941,7 +1057,7 @@ namespace RfLib {
         background?: ComponentBackground
       }
       export interface ComponentConfiguration extends ComponentConfigurationPartial {
-        bounds: RfLib.ModUtil.Bounds2D
+        bounds: RfLib.BfUtil.Bounds2D
         anchor: mod.UIAnchor
       }
       export interface ComponentBackground {
@@ -1058,7 +1174,7 @@ namespace RfLib {
         }
 
         protected override createWidget(): void {
-          mod.AddUIText(this.configuration.name, RfLib.ModUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.ModUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, this.configuration.hidden !== true, 0, ModUtil.vec3(0, 0, 0), 0, mod.UIBgFill.None, this.configuration.text, this.configuration.size, UI_FG, 1.0, this.configuration.textAnchor);
+          mod.AddUIText(this.configuration.name, RfLib.BfUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.BfUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, this.configuration.hidden !== true, 0, BfUtil.vec3(0, 0, 0), 0, mod.UIBgFill.None, this.configuration.text, this.configuration.size, UI_FG, 1.0, this.configuration.textAnchor, mod.UIDepth.AboveGameUI);
         }
 
         /**
@@ -1087,7 +1203,7 @@ namespace RfLib {
       export class LabelComponent extends TextComponent {
         protected declare configuration: LabelComponentConfiguration;
 
-        private forComponentBounds: RfLib.ModUtil.Bounds2D;
+        private forComponentBounds: RfLib.BfUtil.Bounds2D;
 
         constructor(configuration: LabelComponentConfiguration, screen: Screens.Screen<Screens.ScreenConfiguration>, forComponent: Component, parent?: mod.UIWidget | null) {
           super(configuration, screen, parent);
@@ -1159,7 +1275,7 @@ namespace RfLib {
         /**
          * Custom implementation of SetBounds which only sets the w and h value, then recalculates the x and y value based on the labels relative position.
          */
-        override setBounds(bounds: RfLib.ModUtil.Bounds2D): void {
+        override setBounds(bounds: RfLib.BfUtil.Bounds2D): void {
           this.configuration.bounds.w = bounds.w;
           this.configuration.bounds.h = bounds.h;
           this.positionFromRelative();
@@ -1174,7 +1290,7 @@ namespace RfLib {
         }
       }
       export interface LabelComponentConfigrationCreation {
-        labelsize: RfLib.ModUtil.Size2D
+        labelsize: RfLib.BfUtil.Size2D
         text: mod.Message
         position: RelativePosition
         margin?: number
@@ -1188,9 +1304,12 @@ namespace RfLib {
       export interface LabelComponentConfiguration extends TextComponentConfigration, LabelComponentConfigrationExtension { }
 
       /**
-       * Clickable button. Rather abstract because it only creates an empty button. Use DecoratedButton for a button with text or image.
+       * Clickable button. Rather abstract because it always creates an empty button. Use DecoratedButton for a button with text or image.
        */
       export class ButtonComponent extends Component implements I_ClickableComponent {
+        protected isFocused = false;
+        protected isHovered = false;
+
         /**
          * Automatically fired when a UIWidget (Button) of the same name is clicked.
          * Should be set by calling onClick()
@@ -1198,16 +1317,55 @@ namespace RfLib {
         fire_onClick: (() => void) | undefined;
 
         protected override createWidget() {
-          mod.AddUIButton(this.configuration.name, RfLib.ModUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.ModUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, true, 0, UI_BG, 0.75, mod.UIBgFill.Solid, this.configuration.enabled === true,
+          mod.AddUIButton(this.configuration.name, RfLib.BfUtil.vec2(this.configuration.bounds.x, this.configuration.bounds.y), RfLib.BfUtil.vec2(this.configuration.bounds.w, this.configuration.bounds.h), this.configuration.anchor, this.parent, true, 0, UI_BG, 0.75, mod.UIBgFill.Solid, this.configuration.enabled === true,
             UI_FG, 1.0, // Active
             UI_FG_DISABLED, 1.0, // Disabled
             UI_FG_PRESSED, 1.0, // Pressed
             UI_FG_HOVER, 1.0, // Hover
-            UI_FG_FOCUS, 1.0); // Focused
+            UI_FG_FOCUS, 1.0,  // Focused
+            mod.UIDepth.AboveGameUI);
+        }
+
+        protected override registerWidget() {
+          super.registerWidget();
+          mod.EnableUIButtonEvent(this.uiWidget, mod.UIButtonEvent.FocusIn, true);
+          mod.EnableUIButtonEvent(this.uiWidget, mod.UIButtonEvent.FocusOut, true);
+          mod.EnableUIButtonEvent(this.uiWidget, mod.UIButtonEvent.HoverIn, true);
+          mod.EnableUIButtonEvent(this.uiWidget, mod.UIButtonEvent.HoverOut, true);
         }
 
         protected override afterCreation() {
           this.registerForEvents();
+        }
+
+        private setBackground() {
+          if (this.isHovered) {
+            mod.SetUIWidgetBgColor(this.uiWidget, UI_BG_HOVER);
+          } else if (this.isFocused) {
+            mod.SetUIWidgetBgColor(this.uiWidget, UI_BG_FOCUSED);
+          } else {
+            mod.SetUIWidgetBgColor(this.uiWidget, UI_BG);
+          }
+        }
+
+        fire_onFocused() {
+          this.isFocused = true;
+          this.setBackground();
+        }
+
+        fire_onFocusLost() {
+          this.isFocused = false;
+          this.setBackground();
+        }
+
+        fire_onHovered() {
+          this.isHovered = true;
+          this.setBackground();
+        }
+
+        fire_onHoverLost() {
+          this.isHovered = false;
+          this.setBackground();
         }
 
         /**
@@ -1361,7 +1519,7 @@ namespace RfLib {
           }, this.screen, this.uiWidget));
         }
 
-        private getValueComponentBounds(): RfLib.ModUtil.Bounds2D {
+        private getValueComponentBounds(): RfLib.BfUtil.Bounds2D {
           return {
             x: 2,
             y: 2,
@@ -1384,7 +1542,7 @@ namespace RfLib {
         /**
          * Sets new bounds which are also applied to the value component
          */
-        setBounds(bounds: RfLib.ModUtil.Bounds2D): void {
+        setBounds(bounds: RfLib.BfUtil.Bounds2D): void {
           super.setBounds(bounds);
           this.valueComponent.setBounds(this.getValueComponentBounds());
         }
@@ -1581,7 +1739,7 @@ namespace RfLib {
         /**
          * Sets new bounds which are also applied to the subcomponents
          */
-        setBounds(bounds: RfLib.ModUtil.Bounds2D): void {
+        setBounds(bounds: RfLib.BfUtil.Bounds2D): void {
           super.setBounds(bounds);
           this.valueComponent.setBounds(this.getValueBounds());
           this.decreaseComponent.setBounds(this.getSubtractButtonBounds());
@@ -1590,7 +1748,7 @@ namespace RfLib {
         /**
          * Creates adjusted bounds for add button
          */
-        private getAddButtonBounds(): RfLib.ModUtil.Bounds2D {
+        private getAddButtonBounds(): RfLib.BfUtil.Bounds2D {
           switch (this.configuration.displayType) {
             case NumberInputComponentDisplayType.ABOVE:
               return {
@@ -1619,7 +1777,7 @@ namespace RfLib {
         /**
          * Creates adjusted bounds for subtract button
          */
-        private getSubtractButtonBounds(): RfLib.ModUtil.Bounds2D {
+        private getSubtractButtonBounds(): RfLib.BfUtil.Bounds2D {
           switch (this.configuration.displayType) {
             case NumberInputComponentDisplayType.ABOVE:
               return {
@@ -1648,7 +1806,7 @@ namespace RfLib {
         /**
          * Creates adjusted bounds for value
          */
-        private getValueBounds(): RfLib.ModUtil.Bounds2D {
+        private getValueBounds(): RfLib.BfUtil.Bounds2D {
           switch (this.configuration.displayType) {
             case NumberInputComponentDisplayType.ABOVE:
               return {
@@ -1753,11 +1911,13 @@ namespace RfLib {
 
         protected createRootWidget() {
           if (this.player != null) {
-            mod.AddUIContainer(this.configuration.name + RfLib.UI_PREFIX_SEPARATOR + mod.GetObjId(this.player), RfLib.ModUtil.vec2(this.configuration.bounds?.x || 0, this.configuration.bounds?.y || 0), RfLib.ModUtil.vec2(this.configuration.bounds?.w || UI_SCREEN_WIDTH, this.configuration.bounds?.h || UI_SCREEN_WIDTH), this.configuration.anchor, this.player);
+            mod.AddUIContainer(this.configuration.name + RfLib.UI_PREFIX_SEPARATOR + mod.GetObjId(this.player), RfLib.BfUtil.vec2(this.configuration.bounds?.x || 0, this.configuration.bounds?.y || 0), RfLib.BfUtil.vec2(this.configuration.bounds?.w || UI_SCREEN_WIDTH, this.configuration.bounds?.h || UI_SCREEN_WIDTH), this.configuration.anchor);
             this.rootWidget = mod.FindUIWidgetWithName(this.configuration.name + RfLib.UI_PREFIX_SEPARATOR + mod.GetObjId(this.player));
+            mod.SetUIWidgetDepth(this.rootWidget, mod.UIDepth.AboveGameUI);
           } else {
-            mod.AddUIContainer(this.configuration.name, RfLib.ModUtil.vec2(this.configuration.bounds?.x || 0, this.configuration.bounds?.y || 0), RfLib.ModUtil.vec2(this.configuration.bounds?.w || UI_SCREEN_WIDTH, this.configuration.bounds?.h || UI_SCREEN_WIDTH), this.configuration.anchor);
+            mod.AddUIContainer(this.configuration.name, RfLib.BfUtil.vec2(this.configuration.bounds?.x || 0, this.configuration.bounds?.y || 0), RfLib.BfUtil.vec2(this.configuration.bounds?.w || UI_SCREEN_WIDTH, this.configuration.bounds?.h || UI_SCREEN_WIDTH), this.configuration.anchor);
             this.rootWidget = mod.FindUIWidgetWithName(this.configuration.name);
+            mod.SetUIWidgetDepth(this.rootWidget, mod.UIDepth.AboveGameUI);
           }
           mod.SetUIWidgetBgFill(this.rootWidget, mod.UIBgFill.None);
 
@@ -1806,7 +1966,7 @@ namespace RfLib {
         /**
          * Returns the inner size of this screen, which is it's size minus the padding
          */
-        innerSize(): RfLib.ModUtil.Size2D {
+        innerSize(): RfLib.BfUtil.Size2D {
           return {
             w: (this.configuration.bounds?.w || 0) - (this.configuration.padding || 0) * 2,
             h: (this.configuration.bounds?.h || 0) - (this.configuration.padding || 0) * 2,
@@ -1851,7 +2011,7 @@ namespace RfLib {
       }
       export interface ScreenConfiguration {
         name: string,
-        bounds?: ModUtil.Bounds2D,
+        bounds?: BfUtil.Bounds2D,
         anchor: mod.UIAnchor
         padding?: number
       }
@@ -1940,9 +2100,9 @@ namespace RfLib {
       /**
        * Updates widget position and size based on provided bounds
        */
-      export function positionWidget(widget: mod.UIWidget, bounds: RfLib.ModUtil.Bounds2D) {
-        mod.SetUIWidgetPosition(widget, RfLib.ModUtil.vec2(bounds.x, bounds.y));
-        mod.SetUIWidgetSize(widget, RfLib.ModUtil.vec2(bounds.w, bounds.h));
+      export function positionWidget(widget: mod.UIWidget, bounds: RfLib.BfUtil.Bounds2D) {
+        mod.SetUIWidgetPosition(widget, RfLib.BfUtil.vec2(bounds.x, bounds.y));
+        mod.SetUIWidgetSize(widget, RfLib.BfUtil.vec2(bounds.w, bounds.h));
       }
 
       export function createAnchor(vertical: VerticalAlign, horizontal: HorizontalAlign): mod.UIAnchor {
